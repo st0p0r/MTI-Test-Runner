@@ -20,6 +20,12 @@ jobs:
           umask 077
           if [[ -z "${REPORT_TOKEN:-}" || -z "${REPORT_PUBLIC_B64:-}" ]]; then
             echo 'DELIVERY=NOT_CONFIGURED'
+            echo 'DELIVERY=NOT_CONFIGURED' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [[ ! "${REPORT_TOKEN}" =~ ^(github_pat_|ghp_) ]]; then
+            echo 'DELIVERY_CAUSE=TOKEN_FORMAT_INVALID'
+            echo 'DELIVERY_CAUSE=TOKEN_FORMAT_INVALID' >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           w="$(mktemp -d)"
@@ -79,19 +85,22 @@ jobs:
           PY
           ) > "$w/details" 2>&1 || {
             if grep -q 'DELIVERY_CAUSE=INVALID_PUBLIC_KEY' "$w/details"; then
-              echo 'DELIVERY_CAUSE=INVALID_PUBLIC_KEY'
+              reason='INVALID_PUBLIC_KEY'
             elif grep -q 'DELIVERY_CAUSE=HTTP_401' "$w/details"; then
-              echo 'DELIVERY_CAUSE=HTTP_401'
+              reason='HTTP_401'
             elif grep -q 'DELIVERY_CAUSE=HTTP_403' "$w/details"; then
-              echo 'DELIVERY_CAUSE=HTTP_403'
+              reason='HTTP_403'
             elif grep -q 'DELIVERY_CAUSE=HTTP_404' "$w/details"; then
-              echo 'DELIVERY_CAUSE=HTTP_404'
+              reason='HTTP_404'
             elif grep -q 'DELIVERY_CAUSE=HTTP_422' "$w/details"; then
-              echo 'DELIVERY_CAUSE=HTTP_422'
+              reason='HTTP_422'
             else
-              echo 'DELIVERY_CAUSE=OTHER'
+              reason='OTHER'
             fi
+            echo "DELIVERY_CAUSE=$reason"
+            echo "DELIVERY_CAUSE=$reason" >> "$GITHUB_STEP_SUMMARY"
             echo 'DELIVERY=FAIL'
             exit 1
           }
           echo 'DELIVERY=PASS'
+          echo 'DELIVERY=PASS' >> "$GITHUB_STEP_SUMMARY"
