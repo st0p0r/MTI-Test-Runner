@@ -19,8 +19,15 @@ jobs:
           set +x
           umask 077
           if [[ -z "${REPORT_TOKEN:-}" || -z "${REPORT_PUBLIC_B64:-}" ]]; then
-            echo 'DELIVERY=NOT_CONFIGURED'
-            echo 'DELIVERY=NOT_CONFIGURED' >> "$GITHUB_STEP_SUMMARY"
+            if [[ -z "${REPORT_TOKEN:-}" && -z "${REPORT_PUBLIC_B64:-}" ]]; then
+              reason='MISSING_BOTH_SECRETS'
+            elif [[ -z "${REPORT_TOKEN:-}" ]]; then
+              reason='MISSING_TOKEN'
+            else
+              reason='MISSING_PUBLIC_KEY'
+            fi
+            echo "DELIVERY_CAUSE=$reason"
+            echo "DELIVERY_CAUSE=$reason" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           if [[ ! "${REPORT_TOKEN}" =~ ^(github_pat_|ghp_) ]]; then
