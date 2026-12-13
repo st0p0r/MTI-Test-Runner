@@ -47,7 +47,7 @@ jobs:
 
           run_id = os.environ["GITHUB_RUN_ID"]
           try:
-              public_pem = base64.b64decode(os.environ["REPORT_PUBLIC_B64"], validate=True)
+              public_pem = base64.b64decode("".join(os.environ["REPORT_PUBLIC_B64"].split()), validate=True)
               public = serialization.load_pem_public_key(public_pem)
           except Exception:
               print("DELIVERY_CAUSE=INVALID_PUBLIC_KEY", file=sys.stderr)
