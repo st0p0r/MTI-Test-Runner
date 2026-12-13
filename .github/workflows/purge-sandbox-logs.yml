@@ -1,0 +1,23 @@
+name: Purge sandbox logs
+on:
+  workflow_run:
+    workflows: ["Safe sandbox smoke test"]
+    types: [completed]
+permissions:
+  actions: write
+jobs:
+  purge:
+    if: github.repository == 'st0p0r/MTI-Test-Runner' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.actor.login == 'st0p0r'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Delete completed test logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_RUN: ${{ github.event.workflow_run.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TARGET_RUN" =~ ^[0-9]+$ ]]
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$TARGET_RUN/logs" --silent
+          echo "CLEANUP_COMPLETE"
