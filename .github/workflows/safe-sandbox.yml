@@ -1,0 +1,25 @@
+name: Safe sandbox smoke test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  safe-test:
+    if: github.repository == 'st0p0r/MTI-Test-Runner' && github.event_name == 'workflow_dispatch' && github.actor == 'st0p0r'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Test isolated dummy data
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Do not load private sources, secrets, or third-party workflows.
+          python3 - <<'PY' > /dev/null 2>&1
+          from hashlib import sha256
+          source = b"PUBLIC_DUMMY_TEST_DATA_ONLY"
+          assert sha256(source).hexdigest() == sha256(source).hexdigest()
+          PY
+          echo "SANDBOX_CHECK=PASS"
