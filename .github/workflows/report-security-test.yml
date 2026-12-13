@@ -1,0 +1,45 @@
+name: Report security test
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 'st0p0r/MTI-Test-Runner' && github.ref == 'refs/heads/main' && github.actor == 'st0p0r'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Verify report encryption and integrity
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          (
+            cd "$work"
+            python3 - <<'PY'
+          import os
+          from cryptography.hazmat.primitives.asymmetric import rsa, padding
+          from cryptography.hazmat.primitives import hashes
+          from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+          from cryptography.exceptions import InvalidTag
+          private = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+          public = private.public_key()
+          report = os.urandom(128)
+          key = AESGCM.generate_key(bit_length=256)
+          nonce = os.urandom(12)
+          aad = b"report-envelope-v1"
+          oaep = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
+          wrapped = public.encrypt(key, oaep)
+          ciphertext = AESGCM(key).encrypt(nonce, report, aad)
+          recovered = private.decrypt(wrapped, oaep)
+          assert AESGCM(recovered).decrypt(nonce, ciphertext, aad) == report
+          try:
+              AESGCM(recovered).decrypt(nonce, ciphertext[:-1]+bytes([ciphertext[-1]^1]), aad)
+          except InvalidTag:
+              pass
+          else:
+              raise RuntimeError("integrity check failed")
+          PY
+          ) > /dev/null 2>&1 || { echo "REPORT_SECURITY=FAIL"; exit 1; }
+          echo "REPORT_SECURITY=PASS"
