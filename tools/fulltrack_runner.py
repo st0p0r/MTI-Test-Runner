@@ -47,6 +47,9 @@ try:
     with urllib.request.urlopen(urllib.request.Request(url,data=json.dumps(dict(message="Encrypted fulltrack report",content=b64(envelope))).encode(),headers=headers,method="PUT"),timeout=60) as r: assert r.status==201
     with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=60) as r: assert base64.b64decode(json.load(r)["content"])==envelope
     print("PRIVATE_REPORT_DELIVERY=PASS")
+    print("FULLTRACK_RESULT="+report["overall"])
+    if report["overall"]!="PASS":
+        sys.exit(1)
 except Exception:
     print("PRIVATE_REPORT_DELIVERY=FAIL")
     sys.exit(1)
