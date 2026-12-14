@@ -1,0 +1,34 @@
+name: MTI release access diagnostic
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  check:
+    if: github.repository == 'st0p0r/MTI-Test-Runner' && github.ref == 'refs/heads/main' && github.actor == 'st0p0r'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Check release access without downloading media
+        env:
+          SOURCE_TOKEN: ${{ secrets.MTI_SOURCE_TOKEN }}
+        run: |
+          set +x
+          python3 - <<'PY'
+          import os, urllib.request, urllib.error
+          base="https://api.github.com/repos/st0p0r/-MTI-Test-Files"
+          for label,path,accept in [
+              ("RELEASE_LIST","/releases?per_page=1","application/vnd.github+json"),
+              ("ASSET_METADATA","/releases/assets/833558546","application/vnd.github+json"),
+              ("ASSET_DOWNLOAD","/releases/assets/833558546","application/octet-stream")]:
+              headers={"Authorization":"Bearer "+os.environ["SOURCE_TOKEN"],"Accept":accept,"User-Agent":"mti-release-check","X-GitHub-Api-Version":"2022-11-28"}
+              if label=="ASSET_DOWNLOAD": headers["Range"]="bytes=0-0"
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(base+path,headers=headers),timeout=25) as r:
+                      print(label+"="+str(r.status))
+                      if label=="ASSET_DOWNLOAD": print("BINARY_RESPONSE="+str("json" not in r.headers.get("Content-Type","")).upper())
+              except urllib.error.HTTPError as e:
+                  print(label+"="+str(e.code))
+                  if e.headers.get("X-RateLimit-Remaining")=="0": print("RATE_LIMIT_EXHAUSTED")
+              except Exception:
+                  print(label+"=ERROR")
+          PY
