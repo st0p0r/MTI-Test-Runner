@@ -1,0 +1,52 @@
+import os, pathlib, subprocess, json, base64, urllib.request, sys
+import yaml
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+root=pathlib.Path(sys.argv[1]).resolve()
+tmp=pathlib.Path(os.environ["RUNNER_TEMP"])
+report={"run_id":os.environ["GITHUB_RUN_ID"],"type":"baraka-fulltrack","steps":[]}
+env=os.environ.copy()
+for k in ("MTI_SOURCE_TOKEN","MTI_REPORTS_TOKEN","MTI_REPORT_PUBLIC_KEY_B64","GITHUB_TOKEN","GH_TOKEN","ACTIONS_RUNTIME_TOKEN"):
+    env.pop(k,None)
+env.update(GITHUB_WORKSPACE=str(root),GITHUB_REPOSITORY="st0p0r/-MTI-Test-Files",GITHUB_STEP_SUMMARY=str(tmp/"private-summary.txt"),GITHUB_OUTPUT=str(tmp/"private-output.txt"))
+try:
+    workflow=yaml.safe_load((root/".github/workflows/mti-baraka-fulltrack-pcm.yml").read_text())
+    for i,step in enumerate(workflow["jobs"]["diagnose-baraka"]["steps"]):
+        if "uses" in step: continue
+        name=step["name"]
+        if step.get("if")=="always()": continue
+        if name=="Download and verify Baraka source":
+            code=step["run"]
+            e=dict(env,GH_TOKEN=os.environ["MTI_SOURCE_TOKEN"])
+        else:
+            code=step["run"]
+            e=env
+        log=tmp/("private-step-%d.log"%i)
+        pathlib.Path(env["GITHUB_OUTPUT"]).write_text("")
+        with log.open("wb") as f:
+            p=subprocess.run(["bash","--noprofile","--norc","-e","-o","pipefail","-c",code],cwd=root,env=e,stdout=f,stderr=subprocess.STDOUT)
+        with log.open("rb") as f:
+            f.seek(max(0,log.stat().st_size-24000))
+            tail=f.read().decode(errors="replace")
+        report["steps"].append({"name":name,"exit":p.returncode,"tail":tail})
+        if p.returncode: break
+    report["overall"]="PASS" if report["steps"] and all(x["exit"]==0 for x in report["steps"]) else "FAIL"
+except Exception as e:
+    report.update(overall="ERROR",error=str(e))
+try:
+    p=pathlib.Path(env["GITHUB_STEP_SUMMARY"])
+    if p.exists(): report["summary"]=p.read_text(errors="replace")[-100000:]
+    key=AESGCM.generate_key(bit_length=256)
+    nonce=os.urandom(12)
+    pub=serialization.load_pem_public_key(base64.b64decode("".join(os.environ["MTI_REPORT_PUBLIC_KEY_B64"].split()),validate=True))
+    b64=lambda x:base64.b64encode(x).decode()
+    envelope=json.dumps(dict(version=1,run_id=report["run_id"],nonce=b64(nonce),wrapped_key=b64(pub.encrypt(key,padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),algorithm=hashes.SHA256(),label=None))),ciphertext=b64(AESGCM(key).encrypt(nonce,json.dumps(report).encode(),b"mti-report-v1")))).encode()
+    url="https://api.github.com/repos/st0p0r/MTI-Test-Reports/contents/reports/"+report["run_id"]+".json"
+    headers={"Authorization":"Bearer "+os.environ["MTI_REPORTS_TOKEN"],"Accept":"application/vnd.github+json","User-Agent":"mti-fulltrack"}
+    with urllib.request.urlopen(urllib.request.Request(url,data=json.dumps(dict(message="Encrypted fulltrack report",content=b64(envelope))).encode(),headers=headers,method="PUT"),timeout=60) as r: assert r.status==201
+    with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=60) as r: assert base64.b64decode(json.load(r)["content"])==envelope
+    print("PRIVATE_REPORT_DELIVERY=PASS")
+except Exception:
+    print("PRIVATE_REPORT_DELIVERY=FAIL")
+    sys.exit(1)
