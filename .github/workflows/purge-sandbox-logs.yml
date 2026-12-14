@@ -1,7 +1,7 @@
 name: Purge sandbox logs
 on:
   workflow_run:
-    workflows: ["Safe sandbox smoke test", "Report security test", "Deliver encrypted dummy report"]
+    workflows: ["Safe sandbox smoke test", "Report security test", "Deliver encrypted dummy report", "MTI source access check", "MTI short Core regression"]
     types: [completed]
 permissions:
   actions: write
