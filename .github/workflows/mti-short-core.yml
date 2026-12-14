@@ -1,0 +1,42 @@
+name: MTI short Core regression
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mti-short-core-manual
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.repository == 'st0p0r/MTI-Test-Runner' && github.ref == 'refs/heads/main' && github.actor == 'st0p0r'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Prepare short-test driver
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: runner-code
+      - name: Read private MTI working branch
+        uses: actions/checkout@v4
+        with:
+          repository: st0p0r/-MTI-Test-Files
+          ref: mti-baraka-fulltrack-pcm
+          token: ${{ secrets.MTI_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: mti-private
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run short Core test and encrypt private report
+        env:
+          MTI_REPORTS_TOKEN: ${{ secrets.MTI_REPORTS_TOKEN }}
+          MTI_REPORT_PUBLIC_KEY_B64: ${{ secrets.MTI_REPORT_PUBLIC_KEY_B64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          python3 runner-code/tools/short_core_regression.py mti-private
