@@ -35,5 +35,5 @@ jobs:
       - name: Cleanup
         if: always()
         run: |
-          rm -rf mti-private
+          rm -rf mti-private "$RUNNER_TEMP/profiles" "$RUNNER_TEMP/mti-core" "$RUNNER_TEMP/profile-results"
           rm -f "$RUNNER_TEMP"/private-* "$RUNNER_TEMP"/Baraka.mkv "$RUNNER_TEMP"/baraka* /tmp/mti_baraka_*
