@@ -15,12 +15,21 @@ for k in ("MTI_SOURCE_TOKEN","MTI_REPORTS_TOKEN","MTI_REPORT_PUBLIC_KEY_B64","GI
 env.update(GITHUB_WORKSPACE=str(root),GITHUB_REPOSITORY="st0p0r/-MTI-Test-Files",GITHUB_STEP_SUMMARY=str(tmp/"private-summary.txt"),GITHUB_OUTPUT=str(tmp/"private-output.txt"))
 try:
     mode = sys.argv[2] if len(sys.argv) == 3 else "fulltrack"
-    if mode not in ("fulltrack", "compile", "smoke"):
+    if mode not in ("fulltrack", "compile", "smoke", "zero"):
         raise ValueError("Unsupported runner mode")
     compile_only = mode == "compile"
     smoke = mode == "smoke"
     workflow=yaml.safe_load((root/(".github/workflows/mti-baraka-zero-ffmpeg.yml" if mode != "fulltrack" else ".github/workflows/mti-baraka-fulltrack-pcm.yml")).read_text())
     steps=workflow["jobs"]["standalone" if mode != "fulltrack" else "diagnose-baraka"]["steps"]
+    if mode == "zero":
+        report["type"]="baraka-zero-ffmpeg"
+        deny=tmp/"deny-ffmpeg"
+        deny.mkdir(exist_ok=True)
+        for name in ("ffmpeg", "ffprobe", "ffplay"):
+            p=deny/name
+            p.write_text("#!/bin/sh\necho Forbidden FFmpeg execution >&2\nexit 99\n")
+            p.chmod(0o755)
+        env["PATH"]=str(deny)+os.pathsep+env["PATH"]
     if compile_only:
         report["type"]="java17-compile"
         steps=[s for s in steps if s.get("name") in ("Compile MTI XLL decoder","Decode Core and export MTI sidecars")]
