@@ -39,32 +39,29 @@ sudo apt-get update -qq
 sudo apt-get install -y mkvtoolnix
 OUT="$RUNNER_TEMP/mti-core"
 ASSET="$(find "$OUT/project" -type f -name dcadata.c -print -quit)"
+test -n "$ASSET"
 mkdir -p "$RUNNER_TEMP/profiles"
+python3 testbench/ffmpeg-stage2/mti-core-compare/download_profile_assets.py "$RUNNER_TEMP/profiles"
 python3 - <<'PY'
-import os, pathlib, subprocess, zipfile, json
+import json, os, pathlib, subprocess
 root=pathlib.Path(os.environ["RUNNER_TEMP"])/"profiles"
-for asset in (833308649,833268788,833589420,792266928,833601123):
-    p=root/str(asset)
-    subprocess.run(["curl","-fsSL","--retry","3","-H","Authorization: Bearer "+os.environ["GH_TOKEN"],"-H","Accept: application/octet-stream","https://api.github.com/repos/st0p0r/-MTI-Test-Files/releases/assets/"+str(asset),"-o",str(p)],check=True)
-    if zipfile.is_zipfile(p):
-        with zipfile.ZipFile(p) as z:
-            for i,n in enumerate(z.infolist()):
-                if pathlib.Path(n.filename).suffix.lower() in (".mkv",".m2ts",".dts",".mp4",".ts"):
-                    dest=root/(str(asset)+"-"+str(i)+pathlib.Path(n.filename).suffix)
-                    with z.open(n) as a,dest.open("wb") as b:
-                        import shutil
-                        shutil.copyfileobj(a,b)
-        p.unlink()
-    else: p.rename(p.with_suffix(".mkv"))
+extracted=0
 for p in sorted(root.iterdir()):
     if p.suffix.lower()==".dts": continue
     if p.suffix.lower() not in (".mkv",".m2ts",".mp4",".ts"): continue
     probe=subprocess.run(["mkvmerge","-J",str(p)],capture_output=True,text=True)
-    if probe.returncode: print("PROBE_FAILED",p.name,flush=True); continue
+    if probe.returncode:
+        print("PROBE_FAILED",p.name,probe.stderr[-200:],flush=True)
+        continue
     for t in json.loads(probe.stdout).get("tracks",[]):
         if t.get("type")=="audio" and "DTS" in (t.get("codec","")+t.get("properties",{}).get("codec_id","")).upper():
-            print("TRACK",p.name,t,flush=True)
-            subprocess.run(["mkvextract","tracks",str(p),str(t["id"])+":"+str(root/(p.stem+"-"+str(t["id"])+".dts"))],check=True,stdout=subprocess.DEVNULL)
+            print("DTS_TRACK",p.name,t.get("codec"),"id",t["id"],flush=True)
+            dest=root/(p.stem+"-"+str(t["id"])+".dts")
+            subprocess.run(["mkvextract","tracks",str(p),str(t["id"])+":"+str(dest)],check=True,stdout=subprocess.DEVNULL)
+            extracted+=1
+print("DTS_EXTRACTED_TRACKS",extracted,flush=True)
+if not extracted and not list(root.glob("*.dts")):
+    raise RuntimeError("No DTS streams extracted from published assets")
 PY
 python3 testbench/ffmpeg-stage2/mti-core-compare/profile_smoke.py "$RUNNER_TEMP/profiles" "$OUT/classes" "$(dirname "$ASSET")" "$OUT/profile-results"
 """})
@@ -120,7 +117,15 @@ try:
     nonce=os.urandom(12)
     pub=serialization.load_pem_public_key(base64.b64decode("".join(os.environ["MTI_REPORT_PUBLIC_KEY_B64"].split()),validate=True))
     b64=lambda x:base64.b64encode(x).decode()
-    envelope=json.dumps(dict(version=1,run_id=report["run_id"],nonce=b64(nonce),wrapped_key=b64(pub.encrypt(key,padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),algorithm=hashes.SHA256(),label=None))),ciphertext=b64(AESGCM(key).encrypt(nonce,json.dumps(report).encode(),b"mti-report-v1")))).encode()
+    # Redact all credential values before they enter even the encrypted report.
+    import re
+    safe_report = json.dumps(report)
+    for name in ("MTI_SOURCE_TOKEN","MTI_REPORTS_TOKEN","GITHUB_TOKEN","GH_TOKEN","ACTIONS_RUNTIME_TOKEN"):
+        secret = os.environ.get(name)
+        if secret and len(secret) > 6:
+            safe_report = safe_report.replace(secret, "[REDACTED]")
+    safe_report = re.sub(r"github_pat_[A-Za-z0-9_]+", "[REDACTED_GH_PAT]", safe_report)
+    envelope=json.dumps(dict(version=1,run_id=report["run_id"],nonce=b64(nonce),wrapped_key=b64(pub.encrypt(key,padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),algorithm=hashes.SHA256(),label=None))),ciphertext=b64(AESGCM(key).encrypt(nonce,safe_report.encode(),b"mti-report-v1")))).encode()
     url="https://api.github.com/repos/st0p0r/MTI-Test-Reports/contents/reports/"+report["run_id"]+".json"
     headers={"Authorization":"Bearer "+os.environ["MTI_REPORTS_TOKEN"],"Accept":"application/vnd.github+json","User-Agent":"mti-fulltrack"}
     with urllib.request.urlopen(urllib.request.Request(url,data=json.dumps(dict(message="Encrypted fulltrack report",content=b64(envelope))).encode(),headers=headers,method="PUT"),timeout=60) as r: assert r.status==201
