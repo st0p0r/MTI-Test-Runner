@@ -15,7 +15,7 @@ for k in ("MTI_SOURCE_TOKEN","MTI_REPORTS_TOKEN","MTI_REPORT_PUBLIC_KEY_B64","GI
 env.update(GITHUB_WORKSPACE=str(root),GITHUB_REPOSITORY="st0p0r/-MTI-Test-Files",GITHUB_STEP_SUMMARY=str(tmp/"private-summary.txt"),GITHUB_OUTPUT=str(tmp/"private-output.txt"))
 try:
     mode = sys.argv[2] if len(sys.argv) == 3 else "fulltrack"
-    if mode not in ("fulltrack", "compile", "smoke", "zero"):
+    if mode not in ("fulltrack", "compile", "smoke", "zero", "profiles"):
         raise ValueError("Unsupported runner mode")
     compile_only = mode == "compile"
     smoke = mode == "smoke"
@@ -30,6 +30,44 @@ try:
             p.write_text("#!/bin/sh\necho Forbidden FFmpeg execution >&2\nexit 99\n")
             p.chmod(0o755)
         env["PATH"]=str(deny)+os.pathsep+env["PATH"]
+    if mode == "profiles":
+        report["type"]="dts-profile-smoke"
+        steps=[s for s in steps if s.get("name")=="Decode Core and export MTI sidecars"]
+        steps.append({"name":"Probe DTS profiles","run":"""
+set -euo pipefail
+sudo apt-get update -qq
+sudo apt-get install -y mkvtoolnix
+OUT="$RUNNER_TEMP/mti-core"
+ASSET="$(find "$OUT/project" -type f -name dcadata.c -print -quit)"
+mkdir -p "$RUNNER_TEMP/profiles"
+python3 - <<'PY'
+import os, pathlib, subprocess, zipfile, json
+root=pathlib.Path(os.environ["RUNNER_TEMP"])/"profiles"
+for asset in (833308649,833268788,833589420,792266928,833601123):
+    p=root/str(asset)
+    subprocess.run(["curl","-fsSL","--retry","3","-H","Authorization: Bearer "+os.environ["GH_TOKEN"],"-H","Accept: application/octet-stream","https://api.github.com/repos/st0p0r/-MTI-Test-Files/releases/assets/"+str(asset),"-o",str(p)],check=True)
+    if zipfile.is_zipfile(p):
+        with zipfile.ZipFile(p) as z:
+            for i,n in enumerate(z.infolist()):
+                if pathlib.Path(n.filename).suffix.lower() in (".mkv",".m2ts",".dts",".mp4",".ts"):
+                    dest=root/(str(asset)+"-"+str(i)+pathlib.Path(n.filename).suffix)
+                    with z.open(n) as a,dest.open("wb") as b:
+                        import shutil
+                        shutil.copyfileobj(a,b)
+        p.unlink()
+    else: p.rename(p.with_suffix(".mkv"))
+for p in sorted(root.iterdir()):
+    if p.suffix.lower()==".dts": continue
+    if p.suffix.lower() not in (".mkv",".m2ts",".mp4",".ts"): continue
+    probe=subprocess.run(["mkvmerge","-J",str(p)],capture_output=True,text=True)
+    if probe.returncode: print("PROBE_FAILED",p.name,flush=True); continue
+    for t in json.loads(probe.stdout).get("tracks",[]):
+        if t.get("type")=="audio" and "DTS" in (t.get("codec","")+t.get("properties",{}).get("codec_id","")).upper():
+            print("TRACK",p.name,t,flush=True)
+            subprocess.run(["mkvextract","tracks",str(p),str(t["id"])+":"+str(root/(p.stem+"-"+str(t["id"])+".dts"))],check=True,stdout=subprocess.DEVNULL)
+PY
+python3 testbench/ffmpeg-stage2/mti-core-compare/profile_smoke.py "$RUNNER_TEMP/profiles" "$OUT/classes" "$(dirname "$ASSET")" "$OUT/profile-results"
+"""})
     if compile_only:
         report["type"]="java17-compile"
         steps=[s for s in steps if s.get("name") in ("Compile MTI XLL decoder","Decode Core and export MTI sidecars")]
@@ -54,12 +92,12 @@ python3 testbench/ffmpeg-stage2/mti-core-compare/smoke_split_exss.py \\
         if "uses" in step: continue
         name=step["name"]
         if step.get("if")=="always()": continue
-        if name=="Download and verify Baraka source":
+        if name in ("Download and verify Baraka source", "Probe DTS profiles"):
             code=step["run"]
             e=dict(env,GH_TOKEN=os.environ["MTI_SOURCE_TOKEN"])
         else:
             code=step["run"]
-            if (compile_only or smoke) and name=="Decode Core and export MTI sidecars":
+            if (compile_only or smoke or mode == "profiles") and name=="Decode Core and export MTI sidecars":
                 code=code.split("\npython3 ",1)[0]
                 assert "javac " in code and "inventory_baraka" not in code
             e=env
