@@ -1,0 +1,40 @@
+name: MTI DTS full-track Core and EXSS
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fulltrack:
+    if: github.repository == 'st0p0r/MTI-Test-Runner' && github.ref == 'refs/heads/main' && github.actor == 'st0p0r'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: runner-code
+      - uses: actions/checkout@v4
+        with:
+          repository: st0p0r/-MTI-Test-Files
+          ref: mti-baraka-fulltrack-pcm
+          token: ${{ secrets.MTI_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: mti-private
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Execute private DTS profile tests
+        env:
+          MTI_PROFILE_FULL: '1'
+          MTI_SOURCE_TOKEN: ${{ secrets.MTI_SOURCE_TOKEN }}
+          MTI_REPORTS_TOKEN: ${{ secrets.MTI_REPORTS_TOKEN }}
+          MTI_REPORT_PUBLIC_KEY_B64: ${{ secrets.MTI_REPORT_PUBLIC_KEY_B64 }}
+        run: |
+          umask 077
+          python3 runner-code/tools/fulltrack_runner.py mti-private profiles
+      - name: Cleanup
+        if: always()
+        run: |
+          rm -rf mti-private "$RUNNER_TEMP/profiles" "$RUNNER_TEMP/mti-core" "$RUNNER_TEMP/profile-results"
+          rm -f "$RUNNER_TEMP"/private-* "$RUNNER_TEMP"/Baraka.mkv "$RUNNER_TEMP"/baraka* /tmp/mti_baraka_*
