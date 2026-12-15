@@ -11,8 +11,14 @@ for k in ("MTI_SOURCE_TOKEN","MTI_REPORTS_TOKEN","MTI_REPORT_PUBLIC_KEY_B64","GI
     env.pop(k,None)
 env.update(GITHUB_WORKSPACE=str(root),GITHUB_REPOSITORY="st0p0r/-MTI-Test-Files",GITHUB_STEP_SUMMARY=str(tmp/"private-summary.txt"),GITHUB_OUTPUT=str(tmp/"private-output.txt"))
 try:
-    workflow=yaml.safe_load((root/".github/workflows/mti-baraka-fulltrack-pcm.yml").read_text())
-    for i,step in enumerate(workflow["jobs"]["diagnose-baraka"]["steps"]):
+    compile_only = len(sys.argv) == 3 and sys.argv[2] == "compile"
+    workflow=yaml.safe_load((root/(".github/workflows/mti-baraka-zero-ffmpeg.yml" if compile_only else ".github/workflows/mti-baraka-fulltrack-pcm.yml")).read_text())
+    steps=workflow["jobs"]["standalone" if compile_only else "diagnose-baraka"]["steps"]
+    if compile_only:
+        report["type"]="java17-compile"
+        steps=[s for s in steps if s.get("name") in ("Compile MTI XLL decoder","Decode Core and export MTI sidecars")]
+        assert len(steps)==2
+    for i,step in enumerate(steps):
         if "uses" in step: continue
         name=step["name"]
         if step.get("if")=="always()": continue
@@ -21,6 +27,9 @@ try:
             e=dict(env,GH_TOKEN=os.environ["MTI_SOURCE_TOKEN"])
         else:
             code=step["run"]
+            if compile_only and name=="Decode Core and export MTI sidecars":
+                code=code.split("\npython3 ",1)[0]
+                assert "javac " in code and "inventory_baraka" not in code
             e=env
         log=tmp/("private-step-%d.log"%i)
         pathlib.Path(env["GITHUB_OUTPUT"]).write_text("")
