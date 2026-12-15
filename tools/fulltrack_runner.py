@@ -5,7 +5,10 @@ from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 root=pathlib.Path(sys.argv[1]).resolve()
 tmp=pathlib.Path(os.environ["RUNNER_TEMP"])
-report={"run_id":os.environ["GITHUB_RUN_ID"],"type":"baraka-fulltrack","steps":[]}
+attempt=int(os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
+run_id=os.environ["GITHUB_RUN_ID"]
+report_id=run_id if attempt == 1 else run_id+"-attempt"+str(attempt)
+report={"run_id":report_id,"type":"baraka-fulltrack","steps":[]}
 env=os.environ.copy()
 for k in ("MTI_SOURCE_TOKEN","MTI_REPORTS_TOKEN","MTI_REPORT_PUBLIC_KEY_B64","GITHUB_TOKEN","GH_TOKEN","ACTIONS_RUNTIME_TOKEN"):
     env.pop(k,None)
