@@ -35,6 +35,7 @@ try:
         steps=[s for s in steps if s.get("name")=="Decode Core and export MTI sidecars"]
         steps.append({"name":"Probe DTS profiles","run":"""
 set -euo pipefail
+python3 testbench/ffmpeg-stage2/mti-core-compare/test_profile_core_sidecars.py
 sudo apt-get update -qq
 sudo apt-get install -y mkvtoolnix
 OUT="$RUNNER_TEMP/mti-core"
