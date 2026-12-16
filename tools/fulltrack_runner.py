@@ -37,7 +37,7 @@ try:
 set -euo pipefail
 python3 testbench/ffmpeg-stage2/mti-core-compare/test_profile_core_sidecars.py
 sudo apt-get update -qq
-sudo apt-get install -y mkvtoolnix
+sudo apt-get install -y mkvtoolnix ffmpeg
 OUT="$RUNNER_TEMP/mti-core"
 ASSET="$(find "$OUT/project" -type f -name dcadata.c -print -quit)"
 test -n "$ASSET"
