@@ -127,10 +127,25 @@ try:
             safe_report = safe_report.replace(secret, "[REDACTED]")
     safe_report = re.sub(r"github_pat_[A-Za-z0-9_]+", "[REDACTED_GH_PAT]", safe_report)
     envelope=json.dumps(dict(version=1,run_id=report["run_id"],nonce=b64(nonce),wrapped_key=b64(pub.encrypt(key,padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),algorithm=hashes.SHA256(),label=None))),ciphertext=b64(AESGCM(key).encrypt(nonce,safe_report.encode(),b"mti-report-v1")))).encode()
-    url="https://api.github.com/repos/st0p0r/MTI-Test-Reports/contents/reports/"+report["run_id"]+".json"
     headers={"Authorization":"Bearer "+os.environ["MTI_REPORTS_TOKEN"],"Accept":"application/vnd.github+json","User-Agent":"mti-fulltrack"}
-    with urllib.request.urlopen(urllib.request.Request(url,data=json.dumps(dict(message="Encrypted fulltrack report",content=b64(envelope))).encode(),headers=headers,method="PUT"),timeout=60) as r: assert r.status==201
-    with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=60) as r: assert base64.b64decode(json.load(r)["content"])==envelope
+    base="https://api.github.com/repos/st0p0r/MTI-Test-Reports/contents/"
+    def publish(path, replace=False):
+        import urllib.error
+        url=base+path
+        payload=dict(message="Encrypted test report",content=b64(envelope))
+        if replace:
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=60) as r:
+                    payload["sha"]=json.load(r)["sha"]
+            except urllib.error.HTTPError as exc:
+                if exc.code!=404: raise
+        with urllib.request.urlopen(urllib.request.Request(url,data=json.dumps(payload).encode(),headers=headers,method="PUT"),timeout=60) as r:
+            assert r.status in (200,201)
+        with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=60) as r:
+            assert base64.b64decode(json.load(r)["content"])==envelope
+    publish("reports/"+report["run_id"]+".json")
+    if mode in ("zero","fulltrack","profiles"):
+        publish("latest-profile.json" if mode=="profiles" else "latest-baraka.json",replace=True)
     print("PRIVATE_REPORT_DELIVERY=PASS")
     print("FULLTRACK_RESULT="+report["overall"])
     if report["overall"]!="PASS":
