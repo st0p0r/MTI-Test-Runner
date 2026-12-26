@@ -1,0 +1,78 @@
+name: MTI Android build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'st0p0r/MTI-Test-Runner' && github.ref == 'refs/heads/main' && github.actor == 'st0p0r'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: st0p0r/-MTI-Test-Files
+          ref: mti-baraka-fulltrack-pcm
+          token: ${{ secrets.MTI_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: mti-private
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare private Android project
+        run: |
+          set -eu
+          umask 077
+          mkdir -p "$RUNNER_TEMP/mti-project"
+          unzip -q mti-private/MTI_full.zip -d "$RUNNER_TEMP/mti-project"
+          src="$(find "$RUNNER_TEMP/mti-project" -type f -name DtsCoreSideInfoDecoder.java -print -quit | xargs -r dirname)"
+          test -n "$src"
+          cp mti-private/app/src/main/java/dev/mark/mediatrackinspector/*.java "$src/"
+          settings="$(find "$RUNNER_TEMP/mti-project" -type f -name settings.gradle -print -quit)"
+          test -n "$settings"
+          echo "MTI_PROJECT=$(dirname "$settings")" >> "$GITHUB_ENV"
+      - name: Select compatible Gradle
+        id: version
+        shell: python
+        run: |
+          import os,re,pathlib
+          root=pathlib.Path(os.environ["MTI_PROJECT"])
+          source="\n".join(p.read_text() for p in root.rglob("build.gradle"))
+          match=re.search(r"com\.android\.tools\.build:gradle:(\d+\.\d+(?:\.\d+)?)",source) or re.search(r"com\.android\.application['\"]\s+version\s+['\"](\d+\.\d+(?:\.\d+)?)",source)
+          if not match:
+              raise SystemExit("Android Gradle plugin version not detected")
+          agp=match.group(1)
+          key=tuple(map(int,agp.split(".")[:2]))
+          versions={(7,0):"7.0.2",(7,1):"7.2",(7,2):"7.3.3",(7,3):"7.4",(7,4):"7.5.1",(8,0):"8.0.2",(8,1):"8.0.2",(8,2):"8.2.1",(8,3):"8.4",(8,4):"8.6",(8,5):"8.7",(8,6):"8.7",(8,7):"8.9",(8,8):"8.10.2",(8,9):"8.11.1",(8,10):"8.11.1",(8,11):"8.13",(8,12):"8.13",(8,13):"8.13"}
+          if key not in versions:
+              raise SystemExit("Unsupported AGP version: "+agp)
+          print("AGP="+agp+" Gradle="+versions[key])
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+              f.write("gradle="+versions[key]+"\n")
+              f.write("java="+("11" if key[0]==7 else "17")+"\n")
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ steps.version.outputs.java }}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ steps.version.outputs.gradle }}
+          cache-disabled: true
+      - name: Compile and assemble debug APK
+        run: |
+          set -eu
+          cd "$MTI_PROJECT"
+          if ! gradle --no-daemon --console=plain assembleDebug > "$RUNNER_TEMP/mti-build.log" 2>&1; then
+            echo "ANDROID_BUILD=FAIL"
+            python3 -c 'import re,sys; s=open(sys.argv[1]).read(); print("Java compiler errors:",len(re.findall(r": error:",s))); print("SDK configuration error:",bool(re.search(r"SDK location not found|Failed to find target|licenses have not been accepted",s))); print("Dependency resolution error:", "Could not resolve" in s)' "$RUNNER_TEMP/mti-build.log"
+            exit 1
+          fi
+          apk="$(find . -type f -path '*/build/outputs/apk/debug/*.apk' -print -quit)"
+          test -s "$apk"
+          echo "ANDROID_BUILD=PASS"
+          echo "APK_BYTES=$(stat -c %s "$apk")"
+          sha256sum "$apk" | cut -d' ' -f1
+      - name: Cleanup
+        if: always()
+        run: rm -rf mti-private "$RUNNER_TEMP/mti-project" "$RUNNER_TEMP/mti-build.log"
