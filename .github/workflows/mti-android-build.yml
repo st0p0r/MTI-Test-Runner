@@ -66,6 +66,7 @@ jobs:
           if ! gradle --no-daemon --console=plain assembleDebug > "$RUNNER_TEMP/mti-build.log" 2>&1; then
             echo "ANDROID_BUILD=FAIL"
             python3 -c 'import re,sys; s=open(sys.argv[1]).read(); print("Java compiler errors:",len(re.findall(r": error:",s))); print("SDK configuration error:",bool(re.search(r"SDK location not found|Failed to find target|licenses have not been accepted",s))); print("Dependency resolution error:", "Could not resolve" in s)' "$RUNNER_TEMP/mti-build.log"
+            python3 -c 'import re,sys; s=open(sys.argv[1]).read(); print("\n".join(re.sub(r"^.*[/\\]([^/\\]+\.java):(\d+): error:.*$",r"\1:\2: Java compiler error",x) for x in s.splitlines() if re.search(r"\.java:\d+: error:",x)))' "$RUNNER_TEMP/mti-build.log"
             exit 1
           fi
           apk="$(find . -type f -path '*/build/outputs/apk/debug/*.apk' -print -quit)"
