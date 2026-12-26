@@ -1,0 +1,41 @@
+name: MTI Android project preflight
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    if: github.repository == 'st0p0r/MTI-Test-Runner' && github.ref == 'refs/heads/main' && github.actor == 'st0p0r'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: st0p0r/-MTI-Test-Files
+          ref: mti-baraka-fulltrack-pcm
+          token: ${{ secrets.MTI_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: mti-private
+      - name: Inspect Android project structure
+        run: |
+          set -eu
+          umask 077
+          mkdir -p "$RUNNER_TEMP/mti-project"
+          unzip -q mti-private/MTI_full.zip -d "$RUNNER_TEMP/mti-project"
+          cd "$RUNNER_TEMP/mti-project"
+          for name in AndroidManifest.xml build.gradle build.gradle.kts settings.gradle settings.gradle.kts gradlew project.properties; do
+            printf '%s: ' "$name"
+            find . -type f -name "$name" | wc -l
+          done
+          src="$(find . -type f -name DtsCoreSideInfoDecoder.java -print -quit | xargs -r dirname)"
+          test -n "$src"
+          test -f "$src/MainActivity.java"
+          cp "$GITHUB_WORKSPACE/mti-private/app/src/main/java/dev/mark/mediatrackinspector/"*.java "$src/"
+          for name in MainActivity DtsCoreUnifiedPcmDecoder DtsCorePcmModeSelector PcmWavWriter; do
+            test -s "$src/$name.java"
+            echo "$name: PRESENT"
+          done
+          echo "Android source overlay: PASS"
+      - name: Cleanup
+        if: always()
+        run: rm -rf mti-private "$RUNNER_TEMP/mti-project"
