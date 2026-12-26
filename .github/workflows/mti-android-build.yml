@@ -29,6 +29,11 @@ jobs:
           src="$(find "$RUNNER_TEMP/mti-project" -type f -name DtsCoreSideInfoDecoder.java -print -quit | xargs -r dirname)"
           test -n "$src"
           cp mti-private/app/src/main/java/dev/mark/mediatrackinspector/*.java "$src/"
+          # Standalone host regression test is not part of the Android runtime.
+          if test -f "$src/DtsCoreSubbandDequantizerTest.java"; then
+            rm "$src/DtsCoreSubbandDequantizerTest.java"
+            echo "Standalone host test excluded from APK compilation"
+          fi
           settings="$(find "$RUNNER_TEMP/mti-project" -type f -name settings.gradle -print -quit)"
           test -n "$settings"
           echo "MTI_PROJECT=$(dirname "$settings")" >> "$GITHUB_ENV"
